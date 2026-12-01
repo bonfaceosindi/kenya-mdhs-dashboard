@@ -334,6 +334,8 @@ page_navbar(
         selectInput("tr_ind", "Indicator", choices = trend_choices("Family planning"),
                     selected = "FP_CUSM_W_MOD"),
         uiOutput("tr_info"),
+        p(class = "small mb-2", bs_icon("calendar3"),
+          " To choose a survey year or compare two years, use the buttons above the county map."),
         selectizeInput("tr_counties", "Compare counties (up to 4)", choices = COUNTY_NAMES,
                        multiple = TRUE,
                        options = list(maxItems = 4, placeholder = "Type, or click the map")),

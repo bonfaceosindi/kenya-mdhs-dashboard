@@ -1,7 +1,13 @@
-# Kenya MDHS 2025–26 Dashboard
+# Kenya Demographic and Health Survey Dashboard, 1989 to 2025–26
 
-An interactive R Shiny dashboard built from the **2025–26 Kenya Mini Demographic and Health Survey (KMDHS)**
-final report. It turns a 644-page PDF into a tool you can search, map and compare, county by county.
+An interactive R Shiny dashboard of Kenya's Demographic and Health Surveys (DHS), county by county
+and year by year. It has two layers:
+
+- **The latest survey in full detail.** All 532 county-level indicators from the
+  **2025–26 Kenya Mini Demographic and Health Survey (KMDHS)**, extracted from its 644-page final report.
+- **Change over time.** 31 key indicators across **all eight Kenya DHS surveys** (1989, 1993, 1998,
+  2003, 2008–09, 2014, 2022 and 2025–26). County figures are available for 2014, 2022 and 2025–26, so
+  you can pick a survey year, or compare two years and see which counties improved or fell behind.
 
 **Live dashboard:** https://bonfaceosindi.github.io/kenya-mdhs-dashboard/
 (it runs entirely in your browser through Shinylive; the first load takes 30–60 seconds while R starts up)
@@ -21,12 +27,15 @@ are planned and funded under devolution.
 That strength is also hard to use. The final report runs to more than 600 pages and over 90 county tables.
 A county health officer preparing a budget, a journalist checking a claim, a student, or a programme
 manager who wants one number, or wants to see how their county compares, has to search through
-hundreds of pages and read across wide tables by eye.
+hundreds of pages and read across wide tables by eye. Asking *is my county getting better?* is harder
+still: it means finding the same indicator in several reports, each laid out differently.
 
 I wanted to close that gap between **data that exists** and **data that people can use**. This
 project is a small example of the health information systems work I care about:
 
 - **Make evidence easy to reach.** Two clicks from any headline figure to a map of all 47 counties.
+- **Show progress, not just a snapshot.** Every headline figure shows its change since 2022, and the
+  Trends tab follows indicators back to 1989.
 - **Keep it traceable.** Every number shows the report table and page it came from, so it can be checked.
 - **Be honest about uncertainty.** Estimates based on few cases are flagged, suppressed values stay
   hidden, and the app warns that county differences are often within sampling error.
@@ -57,7 +66,38 @@ and the Kenyan flag.
 |---|---|
 | ![County explorer](screenshots/county-explorer.png) | ![County profile](screenshots/county-profile.png) |
 
+---
+
+## Comparing years
+
+Everything multi-year is on the **Trends** tab.
+
+1. **Pick a topic and an indicator** in the left sidebar, for example *Maternal & newborn health* →
+   *Births in a health facility*. The top chart shows Kenya's line across every survey since 1989.
+2. **Pick a survey year for the map.** Above the county map, choose **2014**, **2022** or
+   **2025–26** to colour the 47 counties for that year.
+3. **Compare two years.** Choose **Change 2014 → 2025–26** or **Change 2022 → 2025–26**. The map then
+   shades each county by how much it changed (blue = better, maroon = worse), and the chart beside it
+   ranks all counties from most improved to least, with each county's earlier and later value.
+4. **Compare counties over time.** Type up to four counties in **Compare counties**, or click them on
+   the map. Their lines are drawn next to Kenya's, and they are outlined on the map and bolded in the ranking.
+5. **Get the numbers.** The table at the bottom lists every survey for Kenya and each county, and
+   **Download CSV** saves it.
+
+Shortcuts elsewhere: each **Overview** card shows the change since 2022, each **County profile** has
+small charts of the county since 2014, and in the **County explorer** an indicator with a time series
+shows a *See how this has changed over time* link. A comparison can be shared as a link, for example
+`?tab=trends&ind=RH_DELP_C_DHF&counties=Turkana,Kisumu`.
+
 ![Trends: births in a health facility, 1993 to 2025–26, with three counties compared](screenshots/trends.png)
+
+![Change map: stunting, 2014 to 2022, counties shaded by improvement and ranked](screenshots/trends-change.png)
+
+**Which years are available?** National figures go back to 1989 for most indicators. County figures
+exist from 2014, when county estimates began after devolution. A few indicators have county values for
+2025–26 only (water, sanitation, birth registration, unmet need for family planning), and some were not
+measured in the 2025–26 Mini DHS (stunting, vaccination), so their series end in 2022. Child mortality
+is national only. The sidebar on the Trends tab notes these for each indicator.
 
 ---
 

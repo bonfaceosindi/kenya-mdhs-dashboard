@@ -535,7 +535,7 @@ function(input, output, session) {
       card(
         full_screen = TRUE,
         card_header(div(class = "d-flex flex-wrap gap-2 align-items-center justify-content-between",
-                        span("County map"),
+                        span(bs_icon("calendar3"), " Map a survey year, or compare two:"),
                         radioButtons("tr_view", NULL, choices = views, inline = TRUE,
                                      selected = paste0("y:", yrs[length(yrs)])))),
         card_body(padding = 0, leafletOutput("tr_map", height = "540px")),
