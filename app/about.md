@@ -24,7 +24,8 @@ Every number shows the report table and page it came from, so you can check it
 against the original.
 
 The dashboard was built as a portfolio project in health data science and the design
-of health information systems.
+of health information systems. Read the story behind it:
+[I turned Kenya's 644-page health survey into a dashboard anyone can use](https://www.linkedin.com/pulse/i-turned-kenyas-644-page-health-survey-dashboard-anyone-osindi-vbk9f).
 
 ### How it was made
 

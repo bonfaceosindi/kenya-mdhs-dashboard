@@ -12,6 +12,8 @@ and year by year. It has two layers:
 **Live dashboard:** https://bonfaceosindi.github.io/kenya-mdhs-dashboard/
 (it runs entirely in your browser through Shinylive; the first load takes 30–60 seconds while R starts up)
 
+**Write-up:** [I turned Kenya's 644-page health survey into a dashboard anyone can use](https://www.linkedin.com/pulse/i-turned-kenyas-644-page-health-survey-dashboard-anyone-osindi-vbk9f) (LinkedIn)
+
 ![Overview page](screenshots/overview.png)
 
 ---
