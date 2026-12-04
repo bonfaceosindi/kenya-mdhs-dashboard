@@ -31,7 +31,7 @@ jobs:
 
       # Packages are fetched from the public webR repository when the page loads
       - name: Export app to a static site
-        run: Rscript -e 'shinylive::export("app", "site", wasm_packages = FALSE)'
+        run: Rscript build_site.R
 
       - uses: actions/configure-pages@v5
 

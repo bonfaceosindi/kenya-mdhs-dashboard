@@ -223,7 +223,7 @@ author_footer <- function() {
 page_navbar(
   id = "nav",
   title = tagList(brand_mark, "Kenya MDHS 2025–26"),
-  window_title = "Kenya MDHS 2025–26 dashboard",
+  window_title = "Kenya DHS Dashboard: health by county, 1989 to 2025–26",
   theme = app_theme,
   navbar_options = navbar_options(theme = "dark", bg = MAROON),
   fillable = "County explorer",
