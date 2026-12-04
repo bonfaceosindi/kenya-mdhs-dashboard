@@ -54,8 +54,9 @@ engineering, interactive visualisation and deployment, end to end.
 | Tab | What it gives you |
 |---|---|
 | **Overview** | Twelve headline indicators (fertility, contraception, antenatal care, facility births, SHA coverage, ITN access, water, internet use and more), each with the national figure, the county range and the change since the 2022 survey. Quick search across all 532 county indicators, and topic cards to browse. |
-| **County explorer** | Pick any of the 532 county-level indicators: a choropleth map of Kenya and a ranked bar chart of all 47 counties, with the national value marked. Click a county to highlight it. Step through indicators with Previous / Next. |
+| **County explorer** | Pick any of the 532 county-level indicators: a choropleth map of Kenya and a ranked bar chart of all 47 counties, with the national value marked. For 48 key indicators the bars carry 95% confidence intervals, and the sidebar says how many counties are clearly above or below Kenya. Selecting a county zooms the map to it. Step through indicators with Previous / Next. |
 | **Trends** | 31 indicators across every Kenya DHS since 1989: Kenya's line over time with up to four counties overlaid, a county map you can filter by survey year (2014, 2022, 2025–26) or switch to show change between years, a chart ranking counties by how much they improved, and a downloadable table. |
+| **Equity** | 27 indicators by household wealth (poorest to richest fifth), education and urban or rural residence, for every survey since 1989: the gap in a chosen survey, how each group has changed over time, and a downloadable table. |
 | **County profile** | A one-page profile for any county: headline tiles with rank, a county-versus-Kenya comparison chart, small charts of how the county has changed since 2014, and a searchable table of every indicator. Select a row to map that indicator. |
 | **Tables** | Every extracted report table, searchable, filterable by topic and downloadable as CSV, laid out like the report. |
 | **About** | Motivation, method, how to read the numbers, and the source and licence. |
@@ -161,7 +162,24 @@ avoids parsing older reports, whose tables are laid out differently.
 Definitions that changed between surveys are not forced into a trend. For example, SHA coverage has
 no earlier equivalent, and stunting and vaccination were not measured in the 2025–26 Mini DHS.
 
-### 4. The data
+The same script fetches the indicators **by wealth quintile, education and residence** for the Equity
+tab (27 indicators, 1,534 values). These were checked against the report's own national table of
+contraceptive use by background (Table 7.4.2): all groups match.
+
+### 4. Confidence intervals (`extract/extract_sampling_errors.R`)
+
+Appendix B of the report gives sampling errors for selected variables in Kenya, urban and rural
+areas and each county: the estimate, standard error, case counts, design effect and the confidence
+limits (estimate ± 2 standard errors, about 95%). The script parses all 50 tables (3,513 rows).
+
+Rather than matching variable names to dashboard indicators by hand, it matches them **from the data**:
+a variable is linked to an indicator only when its estimates agree with the county table for at least
+45 of the 47 counties. 43 variables matched 48 indicators, nearly all on all 47 counties
+(`extract/ci_crosswalk.csv`). That links the two parts of the report and checks the extraction at the
+same time. A county is shown as **clearly above or below Kenya** when its whole interval lies above or
+below the national value.
+
+### 5. The data
 
 | | |
 |---|---|
@@ -170,13 +188,15 @@ no earlier equivalent, and stunting and vaccination were not measured in the 202
 | County-level indicators | 532 |
 | Topics | 12 |
 | Trend indicators | 31, across 8 surveys from 1989 to 2025–26 (4,655 values) |
+| Equity breakdowns | 27 indicators by wealth, education and residence (1,534 values) |
+| Confidence intervals | 48 indicators, Kenya and all 47 counties (2,400 intervals) |
 
 The tidy dataset (`app/data/kmdhs.rds`) has one row per value: table, topic, title, page, panel,
 group, category, indicator, value, flag, denominator (n) and unit. County boundaries come from
 **geoBoundaries** (gbOpen, KEN ADM1, CC BY 4.0) and are stored as plain coordinates, so the app does
 not need `sf` at runtime.
 
-### 5. The app (`app/`)
+### 6. The app (`app/`)
 
 - **R Shiny** with **bslib** (Bootstrap 5), **leaflet** for the map, **plotly** for the charts and **DT**
   for the tables.
@@ -202,6 +222,8 @@ not need `sf` at runtime.
 │   └── data/                   # prebuilt by the extraction script
 │       ├── kmdhs.rds           # tidy values (26,089 rows)
 │       ├── trends.rds          # 1989–2025–26 series (4,655 rows)
+│       ├── equity.rds          # by wealth, education and residence (1,534 rows)
+│       ├── ci.rds              # 95% confidence intervals (2,400 rows)
 │       ├── catalog.csv         # one row per report table
 │       └── counties.rds        # county boundaries
 ├── extract/
@@ -209,9 +231,11 @@ not need `sf` at runtime.
 │   ├── table_registry.csv      # hand-checked column names for each table
 │   ├── qa_report.csv           # automated validation results
 │   ├── qa_log.csv              # manual spot checks against the PDF
-│   ├── fetch_trends.R          # DHS Program API -> trends, with cross-check
+│   ├── fetch_trends.R          # DHS Program API -> trends and equity, with cross-checks
 │   ├── trend_indicators.csv    # the 31 trend indicators and their report matches
-│   └── trend_crosscheck.csv    # API vs report, 2025–26 (720 values, all match)
+│   ├── trend_crosscheck.csv    # API vs report, 2025–26 (720 values, all match)
+│   ├── extract_sampling_errors.R  # report Appendix B -> confidence intervals
+│   └── ci_crosswalk.csv        # which report variables match which indicators
 ├── screenshots/                # images used in this README
 ├── .github/workflows/deploy.yml  # builds and publishes the GitHub Pages site
 └── Dockerfile                  # runs the app in a container
@@ -258,10 +282,12 @@ Rscript extract/extract_tables.R --draft-county     # draft every county table n
 Extraction needs `pdftools`, `dplyr`, `tidyr`, `stringr`, `purrr` and `readr`. To rebuild the
 county boundaries once, it also needs `sf` and `jsonlite`.
 
-To refresh the multi-year trends (needs internet access and `jsonlite`; run after the extraction,
-because it cross-checks against `app/data/kmdhs.rds`):
+Then the confidence intervals, and the multi-year trends and equity data (the second needs internet
+access and `jsonlite`). Both run after the main extraction, because they check against
+`app/data/kmdhs.rds`:
 
 ```bash
+Rscript extract/extract_sampling_errors.R
 Rscript extract/fetch_trends.R
 ```
 
@@ -279,7 +305,9 @@ in the browser through WebAssembly (webR), and publishes the result to GitHub Pa
   with caution.
 - **Suppressed** values (fewer than 25 cases) are not shown.
 - County estimates rest on small samples. Differences between counties are often within sampling
-  error, so a ranking is not a league table.
+  error, so a ranking is not a league table. Where the report gives confidence intervals, the
+  ranking shows them, and only counties whose whole interval lies above or below Kenya are called
+  clearly above or below.
 - Rank 1 means the **highest** value, which is not always the best (for example, teenage pregnancy).
 - Known gaps in the report itself are recorded in the registry. The Wajir row is missing from Table 3.8C,
   and the Mombasa row in Table 7.14.2C is blank in the PDF.

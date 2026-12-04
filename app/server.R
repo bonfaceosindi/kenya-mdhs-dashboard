@@ -9,6 +9,7 @@ function(input, output, session) {
   pending_ind     <- reactiveVal(NULL)                 # indicator to select after a topic change
   table_sel       <- reactiveVal(catalog$table_id[1])  # table shown in the Tables tab
   pending_tr      <- reactiveVal(NULL)                 # trend indicator to select after a topic change
+  pending_eq      <- reactiveVal(NULL)                 # equity indicator to select after a topic change
 
   ink <- reactive({
     if (identical(input$dark_mode, "dark")) {
@@ -50,6 +51,18 @@ function(input, output, session) {
     nav_select("nav", "Trends")
   }
 
+  go_equity <- function(id, dim = NULL) {
+    tp <- EQ_IND$topic[EQ_IND$indicator_id == id]
+    if (identical(tp, input$eq_topic)) {
+      updateSelectInput(session, "eq_ind", selected = id)
+    } else {
+      pending_eq(id)
+      updateSelectInput(session, "eq_topic", selected = tp)
+    }
+    if (isTRUE(dim %in% EQ_DIMS)) updateRadioButtons(session, "eq_dim", selected = dim)
+    nav_select("nav", "Equity")
+  }
+
   go_profile <- function(cty) {
     updateSelectizeInput(session, "profile_county", selected = cty)
     nav_select("nav", "County profile")
@@ -81,6 +94,8 @@ function(input, output, session) {
       go_trend(q$ind)
       cmp <- intersect(strsplit(q$counties %||% "", ",", fixed = TRUE)[[1]], COUNTY_NAMES)
       if (length(cmp)) updateSelectizeInput(session, "tr_counties", selected = head(cmp, 4))
+    } else if (identical(q$tab, "equity") && isTRUE(q$ind %in% EQ_IND$indicator_id)) {
+      go_equity(q$ind, q$dim)
     } else if (identical(q$tab, "about")) {
       nav_select("nav", "About")
     }
@@ -92,6 +107,7 @@ function(input, output, session) {
                 "County explorer" = c(tab = "explorer", ind = input$ind, county = selected_county()),
                 "Trends"          = c(tab = "trends", ind = input$tr_ind,
                                       counties = if (length(input$tr_counties)) paste(input$tr_counties, collapse = ",")),
+                "Equity"          = c(tab = "equity", ind = input$eq_ind, dim = input$eq_dim),
                 "County profile"  = c(tab = "profile", county = input$profile_county),
                 "Tables"          = c(tab = "tables", table = table_sel()),
                 "About"           = c(tab = "about"),
@@ -158,7 +174,9 @@ function(input, output, session) {
   # ---- Current indicator ---------------------------------------------------------------------
   meta    <- reactive({ req(input$ind %in% indicators$key); indicators[match(input$ind, indicators$key), ] })
   current <- reactive(county_data |> filter(key == meta()$key))
-  by_cty  <- reactive(current() |> filter(group == "County"))
+  by_cty  <- reactive(current() |> filter(group == "County") |>
+                        left_join(county_ranked |> filter(key == meta()$key) |>
+                                    select(category, lower, upper, vs_kenya), by = "category"))
   nat     <- reactive(current() |> filter(group == "Total") |> slice(1))
 
   output$map_title <- renderUI({
@@ -179,6 +197,12 @@ function(input, output, session) {
                      sprintf("Highest: %s (%s). Lowest: %s (%s).",
                              d$category[ok][which.max(d$value[ok])], fmt_value(max(d$value[ok]), m$unit),
                              d$category[ok][which.min(d$value[ok])], fmt_value(min(d$value[ok]), m$unit))),
+      if (m$has_ci) {
+        above <- sum(d$vs_kenya %in% "Above Kenya"); below <- sum(d$vs_kenya %in% "Below Kenya")
+        p(class = "small mb-1", bs_icon("bar-chart-steps"), " ",
+          sprintf("Allowing for sampling error, %d %s clearly above Kenya and %d clearly below. The rest are within the margin of error.",
+                  above, if (above == 1) "county is" else "counties are", below))
+      },
       p(class = "universe mb-1", m$universe)
     )
   })
@@ -187,7 +211,8 @@ function(input, output, session) {
     m <- meta()
     span(class = "source-note",
          sprintf("Table %s, report page %s. Grey counties have no estimate; faded bars are based on 25–49 cases.",
-                 m$table_id, m$page))
+                 m$table_id, m$page),
+         if (m$has_ci) " Lines on the bars are 95% confidence intervals (estimate ± 2 standard errors, report Appendix B).")
   })
 
   # ---- Map -----------------------------------------------------------------------------------------
@@ -196,13 +221,15 @@ function(input, output, session) {
     fl <- d$flag[match(COUNTY_NAMES, d$category)]
     pal <- if (all(is.na(v))) function(x) rep(NA_FILL, length(x)) else
       colorNumeric(SEQ_RAMP, domain = range(v, na.rm = TRUE), na.color = NA_FILL)
-    labels <- sprintf("<strong>%s</strong><br>%s%s", COUNTY_NAMES, fmt_value(v, m$unit),
+    lo <- d$lower[match(COUNTY_NAMES, d$category)]; up <- d$upper[match(COUNTY_NAMES, d$category)]
+    labels <- sprintf("<strong>%s</strong><br>%s%s%s", COUNTY_NAMES, fmt_value(v, m$unit),
+                      ifelse(is.na(lo), "", paste0("<br>95% CI: ", fmt_ci(lo, up, m$unit))),
                       ifelse(is.na(fl), "", paste0("<br><em>", flag_text(fl), "</em>")))
     for (i in seq_along(COUNTY_NAMES)) {
       map <- addPolygons(
-        map, lng = counties$lng[[i]], lat = counties$lat[[i]], layerId = COUNTY_NAMES[i],
+        map, lng = counties$lng[[i]], lat = counties$lat[[i]], layerId = piece_ids(COUNTY_NAMES[i], i),
         fillColor = pal(v[i]), fillOpacity = 0.95, color = "#ffffff", weight = 1, opacity = 1,
-        label = HTML(labels[i]),
+        label = lapply(rep(labels[i], COUNTY_PIECES[i]), HTML),
         # No clipping: the map is often drawn while its tab is hidden (zero size)
         options = pathOptions(noClip = TRUE),
         highlightOptions = highlightOptions(weight = 2.5, color = "#2b2222", bringToFront = TRUE)
@@ -218,10 +245,10 @@ function(input, output, session) {
   }
 
   draw_highlight <- function(map, county) {
-    map <- removeShape(map, "highlight")
+    map <- removeShape(map, all_piece_ids("highlight"))
     if (length(county) && county %in% COUNTY_NAMES) {
       i <- match(county, COUNTY_NAMES)
-      map <- addPolygons(map, lng = counties$lng[[i]], lat = counties$lat[[i]], layerId = "highlight",
+      map <- addPolygons(map, lng = counties$lng[[i]], lat = counties$lat[[i]], layerId = piece_ids("highlight", i),
                          fill = FALSE, color = HIGHLIGHT, weight = 4, opacity = 1,
                          options = pathOptions(interactive = FALSE, noClip = TRUE))
     }
@@ -238,19 +265,36 @@ function(input, output, session) {
   base_map <- function() {
     leaflet(options = leafletOptions(attributionControl = FALSE, zoomSnap = 0.25)) |>
       fitBounds(33.9, -4.7, 41.9, 5.0) |>
-      # The map is often created inside a hidden tab; fit Kenya once it has a real size
+      addEasyButton(easyButton(
+        icon = as.character(bs_icon("arrows-fullscreen")), title = "Show all of Kenya",
+        onClick = JS("function(btn, map) { var el = map.getContainer(); el._kdBounds = null; window._kdZoom[el.id] = null; el._kdFit(true); }"))) |>
+      # The map is often created inside a hidden tab. el._kdBounds holds the area to show
+      # (selected counties, or Kenya when null); it is refitted whenever the map gets a real size.
       htmlwidgets::onRender("
         function(el, x) {
           var map = this, timer = null;
-          var fit = function() {
+          if (window._kdZoom && el.id in window._kdZoom) el._kdBounds = window._kdZoom[el.id];
+          el._kdFit = function(animate) {
             if (el.clientWidth < 50 || el.clientHeight < 50) return;
-            map.invalidateSize(); map.fitBounds([[-4.7, 33.9], [5.0, 41.9]], { animate: false });
+            var b = el._kdBounds || [[-4.7, 33.9], [5.0, 41.9]];
+            map.invalidateSize();
+            var opts = el._kdBounds ? { padding: [40, 40], maxZoom: 9 } : {};
+            if (animate) map.flyToBounds(b, Object.assign({ duration: 0.6 }, opts));
+            else map.fitBounds(b, Object.assign({ animate: false }, opts));
             map.fire('moveend');   // makes the SVG layer resize even when the zoom did not change
           };
-          // Refit after the container settles (tab shown, sidebar toggled, full screen)
-          new ResizeObserver(function() { clearTimeout(timer); timer = setTimeout(fit, 120); }).observe(el);
-          setTimeout(fit, 300);
+          if (!el._kdObserved) {   // refit after the container settles (tab shown, full screen)
+            el._kdObserved = true;
+            new ResizeObserver(function() { clearTimeout(timer); timer = setTimeout(function() { el._kdFit(false); }, 120); }).observe(el);
+          }
+          setTimeout(function() { el._kdFit(false); }, 300);
         }")
+  }
+
+  # Zoom a map to some counties, or back to Kenya when there are none
+  zoom_to <- function(map_id, ctys) {
+    ctys <- intersect(ctys, COUNTY_NAMES)
+    session$sendCustomMessage("kd-zoom", list(id = map_id, bounds = if (length(ctys)) county_bounds(ctys) else NULL))
   }
 
   # Recolour with a proxy instead of re-rendering the whole map
@@ -263,7 +307,8 @@ function(input, output, session) {
     leafletProxy("map") |> draw_highlight(selected_county())
   }, ignoreNULL = FALSE, ignoreInit = TRUE)
 
-  observeEvent(input$map_shape_click, set_county(input$map_shape_click$id))
+  observeEvent(input$map_shape_click, set_county(county_of(input$map_shape_click$id)))
+  observeEvent(selected_county(), zoom_to("map", selected_county()), ignoreNULL = FALSE, ignoreInit = TRUE)
   observeEvent(input$county, {
     cty <- if (nzchar(input$county)) input$county else NULL
     if (!identical(cty, selected_county())) selected_county(cty)
@@ -277,8 +322,14 @@ function(input, output, session) {
     sel <- selected_county()
     hover <- paste0("<b>", d$category, "</b><br>",
                     ifelse(is.na(d$value), "No estimate", fmt_value(d$value, m$unit)),
+                    ifelse(is.na(d$lower), "", paste0("<br>95% CI: ", fmt_ci(d$lower, d$upper, m$unit))),
+                    ifelse(is.na(d$vs_kenya), "", paste0("<br>", d$vs_kenya)),
                     ifelse(is.na(d$n), "", paste0("<br>n = ", format(d$n, big.mark = ","))),
                     ifelse(is.na(d$flag), "", paste0("<br><i>", flag_text(d$flag), "</i>")))
+    # Confidence intervals as error bars (none where the report gives no interval)
+    err <- if (m$has_ci) list(type = "data", symmetric = FALSE, color = k$text, thickness = 1.2, width = 2,
+                              array = pmax(coalesce(d$upper - d$x, 0), 0),
+                              arrayminus = pmax(coalesce(d$x - d$lower, 0), 0)) else list(visible = FALSE)
     shapes <- list(); notes <- list()
     if (nrow(n) && !is.na(n$value)) {
       shapes <- list(list(type = "line", x0 = n$value, x1 = n$value, yref = "paper", y0 = 0, y1 = 1,
@@ -291,6 +342,7 @@ function(input, output, session) {
       d, x = ~x, y = ~factor(category, levels = category), type = "bar", orientation = "h",
       marker = list(color = ifelse(d$category %in% sel, k$hi, k$bar),
                     opacity = ifelse(is.na(d$flag), 1, 0.45)),
+      error_x = err,
       hovertext = hover, hoverinfo = "text", customdata = ~category, source = "rank"
     ) |>
       layout(
@@ -400,11 +452,13 @@ function(input, output, session) {
     d <- profile_table_data() |>
       transmute(Topic = topic, Table = table_id, Indicator = indicator,
                 County = fmt_value(value, unit), Kenya = fmt_value(national, unit),
+                `95% CI` = fmt_ci(lower, upper, unit),
+                `vs Kenya` = coalesce(vs_kenya, ""),
                 Rank = ifelse(is.na(rank), "–", paste0(rank, " of ", n_ranked)),
                 Note = flag_text(flag))
     datatable(d, rownames = FALSE, selection = "single",
               options = list(pageLength = 15, dom = "ftip", scrollX = TRUE,
-                             columnDefs = list(list(className = "dt-right", targets = 3:5))))
+                             columnDefs = list(list(className = "dt-right", targets = c(3:5, 7)))))
   })
 
   observeEvent(input$profile_table_rows_selected, {
@@ -472,9 +526,13 @@ function(input, output, session) {
                                  fmt_value(first$value, m$unit), first$year_label, fmt_change(d, m$unit))),
       p(class = "universe mb-1",
         if (m$better == "higher") "Higher is better." else "Lower is better.",
-        if (!is.na(m$note)) paste0(" ", m$note, "."))
+        if (!is.na(m$note)) paste0(" ", m$note, ".")),
+      if (m$indicator_id %in% EQ_IND$indicator_id)
+        div(class = "mb-2", actionLink("tr_to_equity", tagList(bs_icon("people"), " See gaps by wealth, education and residence"),
+                                       class = "small"))
     )
   })
+  observeEvent(input$tr_to_equity, go_equity(tr_meta()$indicator_id))
 
   output$tr_line <- renderPlotly({
     m <- tr_meta(); k <- ink(); n <- tr_nat()
@@ -559,10 +617,10 @@ function(input, output, session) {
   })
 
   draw_compare <- function(map, sel) {
-    for (i in 1:4) map <- removeShape(map, paste0("cmp_", i))
+    for (i in 1:4) map <- removeShape(map, all_piece_ids(paste0("cmp_", i)))
     for (i in seq_along(sel)) {
       j <- match(sel[i], COUNTY_NAMES)
-      map <- addPolygons(map, lng = counties$lng[[j]], lat = counties$lat[[j]], layerId = paste0("cmp_", i),
+      map <- addPolygons(map, lng = counties$lng[[j]], lat = counties$lat[[j]], layerId = piece_ids(paste0("cmp_", i), j),
                          fill = FALSE, color = ink()$cmp[i], weight = 4, opacity = 1,
                          options = pathOptions(interactive = FALSE, noClip = TRUE))
     }
@@ -602,9 +660,9 @@ function(input, output, session) {
     }
     map <- base_map()
     for (i in seq_along(COUNTY_NAMES)) {
-      map <- addPolygons(map, lng = counties$lng[[i]], lat = counties$lat[[i]], layerId = COUNTY_NAMES[i],
+      map <- addPolygons(map, lng = counties$lng[[i]], lat = counties$lat[[i]], layerId = piece_ids(COUNTY_NAMES[i], i),
                          fillColor = fill[i], fillOpacity = 0.95, color = "#ffffff", weight = 1, opacity = 1,
-                         label = HTML(lab[i]), options = pathOptions(noClip = TRUE),
+                         label = lapply(rep(lab[i], COUNTY_PIECES[i]), HTML), options = pathOptions(noClip = TRUE),
                          highlightOptions = highlightOptions(weight = 2.5, color = "#2b2222", bringToFront = TRUE))
     }
     map |> add_legend() |> draw_compare(isolate(input$tr_counties))
@@ -612,10 +670,11 @@ function(input, output, session) {
 
   observeEvent(input$tr_counties, {
     leafletProxy("tr_map") |> draw_compare(input$tr_counties)
+    zoom_to("tr_map", input$tr_counties)
   }, ignoreNULL = FALSE, ignoreInit = TRUE)
 
   observeEvent(input$tr_map_shape_click, {
-    id  <- input$tr_map_shape_click$id
+    id  <- county_of(input$tr_map_shape_click$id)
     req(id %in% COUNTY_NAMES)
     cur <- input$tr_counties
     new <- if (id %in% cur) setdiff(cur, id) else tail(c(cur, id), 4)
@@ -727,6 +786,168 @@ function(input, output, session) {
       bindCache("profile_trend", PROFILE_TRENDS[i], input$profile_county, input$dark_mode)
   })
 
+
+  # ---- Equity ------------------------------------------------------------------------------------------
+  observeEvent(input$eq_topic, {
+    ch  <- eq_choices(input$eq_topic)
+    sel <- pending_eq()
+    if (is.null(sel) || !sel %in% ch) sel <- ch[[1]]
+    updateSelectInput(session, "eq_ind", choices = ch, selected = sel)
+    pending_eq(NULL)
+  }, ignoreInit = TRUE)
+
+  eq_meta  <- reactive({ req(input$eq_ind %in% EQ_IND$indicator_id)
+                         EQ_IND[EQ_IND$indicator_id == input$eq_ind, ] })
+  eq_avail <- reactive(EQ_DIMS[EQ_DIMS %in% equity$dimension[equity$indicator_id == eq_meta()$indicator_id]])
+  # Offer only the comparisons this indicator has (water, for example, has no education breakdown)
+  observeEvent(eq_avail(), {
+    av <- eq_avail()
+    updateRadioButtons(session, "eq_dim", choices = av,
+                       selected = if (isTRUE(input$eq_dim %in% av)) input$eq_dim else av[[1]])
+  })
+  eq_dim   <- reactive({ av <- eq_avail(); if (isTRUE(input$eq_dim %in% av)) input$eq_dim else unname(av[[1]]) })
+  eq_data  <- reactive(equity |> filter(indicator_id == eq_meta()$indicator_id, dimension == eq_dim()))
+  eq_years <- reactive(YEAR_ORDER$year_label[YEAR_ORDER$year_label %in% eq_data()$year_label])
+  observeEvent(eq_years(), {
+    y <- eq_years()
+    updateSelectInput(session, "eq_year", choices = rev(y),
+                      selected = if (isTRUE(input$eq_year %in% y)) input$eq_year else y[length(y)])
+  })
+  eq_year  <- reactive({ y <- eq_years(); if (isTRUE(input$eq_year %in% y)) input$eq_year else y[length(y)] })
+  eq_nat   <- reactive(trends |> filter(indicator_id == eq_meta()$indicator_id, level == "national"))
+  eq_ngroups <- reactive(c(Wealth = 5, Education = 4, Residence = 2)[[eq_dim()]])
+
+  # The gap: most advantaged group minus least advantaged, in a given survey
+  eq_gap <- function(d) {
+    d <- d[order(d$group_order), ]
+    if (nrow(d) < 2) return(NULL)
+    list(lo = d[1, ], hi = d[nrow(d), ], gap = d$value[nrow(d)] - d$value[1])
+  }
+
+  output$eq_info <- renderUI({
+    m <- eq_meta(); d <- eq_data(); y <- eq_year(); dim <- eq_dim()
+    g <- eq_gap(d[d$year_label == y, ]); req(g)
+    first <- eq_years()[1]
+    g0 <- if (first != y) eq_gap(d[d$year_label == first, ])
+    tagList(
+      div(class = "ind-national",
+          span(class = "small text-body-secondary",
+               sprintf("Gap in %s (%s minus %s)", y, tolower(eq_group_label(dim, g$hi$group)),
+                       tolower(eq_group_label(dim, g$lo$group)))),
+          strong(fmt_change(g$gap, m$unit))),
+      p(class = "small mb-1", sprintf("%s: %s. %s: %s.", eq_group_label(dim, g$hi$group), fmt_value(g$hi$value, m$unit),
+                                      eq_group_label(dim, g$lo$group), fmt_value(g$lo$value, m$unit))),
+      if (!is.null(g0)) p(class = "small mb-1", sprintf("In %s the gap was %s.", first, fmt_change(g0$gap, m$unit))),
+      p(class = "universe mb-1", if (m$better == "higher") "Higher is better." else "Lower is better.",
+        if (dim == "Education" && any(eq_years() %in% c("1989", "1993"))) " Before 1998, Secondary includes higher education.")
+    )
+  })
+
+  output$eq_bar_title <- renderUI({
+    div(div(class = "crumbs", eq_meta()$label), div(sprintf("By %s, %s", EQ_DIM_TEXT[[eq_dim()]], eq_year())))
+  })
+  output$eq_line_title <- renderUI({
+    div(div(class = "crumbs", eq_meta()$label),
+        div(sprintf("By %s, %s to %s", EQ_DIM_TEXT[[eq_dim()]], eq_years()[1], eq_years()[length(eq_years())])))
+  })
+
+  # Both Equity charts are built only while the tab is open: in the browser-only build a chart
+  # whose value arrived before the tab was shown was sometimes never drawn
+  output$eq_bar <- renderPlotly({
+    req(identical(input$nav, "Equity"))
+    m <- eq_meta(); k <- ink(); dim <- eq_dim(); y <- eq_year()
+    d <- eq_data() |> filter(year_label == y) |> arrange(group_order)
+    req(nrow(d))
+    cols <- group_colours(eq_ngroups(), identical(input$dark_mode, "dark"))[d$group_order]
+    d$lab <- vapply(d$group, function(g) eq_group_label(dim, g), "")
+    nv <- eq_nat()$value[eq_nat()$year_label == y]
+    hover <- sprintf("<b>%s</b><br>%s<br>n = %s", d$lab, fmt_value(d$value, m$unit), format(d$n_unweighted, big.mark = ","))
+    plot_ly(d, x = ~value, y = ~lab, type = "bar", orientation = "h", marker = list(color = cols),
+            text = fmt_value(d$value, m$unit), textposition = "outside", textfont = list(color = k$text, size = 12),
+            cliponaxis = FALSE, hovertext = hover, hoverinfo = "text") |>
+      layout(
+        xaxis = list(title = list(text = unit_label(m$unit), font = list(size = 12)), color = k$muted,
+                     gridcolor = k$grid, zeroline = FALSE, fixedrange = TRUE,
+                     range = c(0, max(c(d$value, nv), na.rm = TRUE) * 1.18)),
+        yaxis = list(title = "", type = "category", categoryorder = "array", categoryarray = rev(d$lab),
+                     color = k$text, fixedrange = TRUE),
+        shapes = if (length(nv)) list(list(type = "line", x0 = nv, x1 = nv, yref = "paper", y0 = 0, y1 = 1,
+                                           line = list(color = k$text, dash = "dot", width = 1.5))),
+        annotations = if (length(nv)) list(list(x = nv, y = 1, yref = "paper", yanchor = "bottom", xanchor = "left",
+                                                text = paste("Kenya", fmt_value(nv, m$unit)), showarrow = FALSE,
+                                                font = list(color = k$text, size = 12))),
+        paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)", bargap = 0.35,
+        margin = list(l = 110, r = 20, t = 28, b = 40), font = list(family = FONT_STACK),
+        hoverlabel = list(font = list(family = FONT_STACK))
+      ) |>
+      config(displayModeBar = FALSE)
+  }) |>
+    bindCache("eq_bar", input$eq_ind, eq_dim(), eq_year(), input$dark_mode)
+
+  output$eq_lines <- renderPlotly({
+    req(identical(input$nav, "Equity"))
+    m <- eq_meta(); k <- ink(); dim <- eq_dim()
+    d <- eq_data() |> arrange(group_order, year)
+    yrs <- YEAR_ORDER |> filter(year_label %in% d$year_label)
+    cols <- group_colours(eq_ngroups(), identical(input$dark_mode, "dark"))
+    n <- eq_nat() |> filter(year_label %in% yrs$year_label) |> arrange(year)
+    p <- plot_ly() |>
+      add_trace(data = n, x = ~year, y = ~value, type = "scatter", mode = "lines", name = "Kenya",
+                line = list(color = k$muted, width = 2, dash = "dot"),
+                text = ~paste0("Kenya, ", year_label, ": ", fmt_value(value, m$unit)), hoverinfo = "text")
+    ends <- list()
+    for (o in sort(unique(d$group_order))) {
+      g <- d[d$group_order == o, ]
+      lab <- eq_group_label(dim, g$group[1])
+      p <- p |> add_trace(data = g, x = ~year, y = ~value, type = "scatter", mode = "lines+markers", name = lab,
+                          line = list(color = cols[o], width = 2.5), marker = list(color = cols[o], size = 7),
+                          text = paste0(lab, ", ", g$year_label, ": ", fmt_value(g$value, m$unit)), hoverinfo = "text")
+      # Label only the least and most advantaged groups at the line ends; the legend names the rest
+      if (o %in% range(d$group_order)) {
+        last <- g[nrow(g), ]
+        ends[[length(ends) + 1]] <- list(x = last$year, y = last$value, text = paste0("  ", lab), xanchor = "left",
+                                         showarrow = FALSE, font = list(color = k$text, size = 11))
+      }
+    }
+    p |>
+      layout(
+        xaxis = list(title = "", tickmode = "array", tickvals = yrs$year, ticktext = yrs$year_label,
+                     range = c(min(yrs$year) - 1, max(yrs$year) + 6), color = k$muted, gridcolor = k$grid,
+                     zeroline = FALSE, fixedrange = TRUE),
+        yaxis = list(title = list(text = unit_label(m$unit), font = list(size = 12)), rangemode = "tozero",
+                     color = k$muted, gridcolor = k$grid, zeroline = FALSE, fixedrange = TRUE),
+        legend = list(orientation = "h", x = 0, y = 1.14, font = list(color = k$text, size = 11)),
+        annotations = ends,
+        paper_bgcolor = "rgba(0,0,0,0)", plot_bgcolor = "rgba(0,0,0,0)",
+        margin = list(l = 50, r = 10, t = 36, b = 30), font = list(family = FONT_STACK),
+        hoverlabel = list(font = list(family = FONT_STACK))
+      ) |>
+      config(displayModeBar = FALSE)
+  }) |>
+    bindCache("eq_lines", input$eq_ind, eq_dim(), input$dark_mode)
+
+  output$eq_table <- renderDT({
+    m <- eq_meta(); dim <- eq_dim()
+    d <- eq_data() |> arrange(group_order)
+    w <- d |> mutate(Group = vapply(group, function(g) eq_group_label(dim, g), ""),
+                     v = fmt_value(value, m$unit)) |>
+      select(group_order, Group, year_label, v) |>
+      pivot_wider(names_from = year_label, values_from = v) |>
+      arrange(group_order) |> select(-group_order)
+    w <- w[, c("Group", intersect(YEAR_ORDER$year_label, names(w)))]
+    datatable(w, rownames = FALSE, selection = "none",
+              options = list(dom = "t", ordering = FALSE, scrollX = TRUE,
+                             columnDefs = list(list(className = "dt-right", targets = seq_len(ncol(w) - 1)))))
+  })
+
+  output$eq_download <- downloadHandler(
+    filename = function() paste0("kenya_dhs_equity_", eq_meta()$indicator_id, "_", eq_dim(), ".csv"),
+    content  = function(file) {
+      write.csv(eq_data() |> transmute(indicator_id, label = eq_meta()$label, survey_id, year_label,
+                                       dimension, group, value, n_unweighted),
+                file, row.names = FALSE, na = "")
+    }
+  )
 
   # ---- Tables: catalog and table view (catalog_view is defined above) ----------------------------
   output$catalog_table <- renderDT({

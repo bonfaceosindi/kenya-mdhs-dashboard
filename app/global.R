@@ -21,6 +21,23 @@ catalog  <- read.csv("data/catalog.csv", check.names = FALSE, encoding = "UTF-8"
 counties <- readRDS("data/counties.rds")          # county, lng, lat (NA-separated rings)
 COUNTY_NAMES <- counties$county                   # KNBS code order
 
+# Coastal counties are several pieces (islands, creeks). Leaflet draws each piece as its
+# own shape, and shapes that share a map ID replace each other, so every piece gets its
+# own ID: "<county>#<piece>". county_of() turns a clicked ID back into the county name.
+COUNTY_PIECES <- vapply(counties$lng, function(l) length(unique(cumsum(is.na(l))[!is.na(l)])), 1L)
+MAX_PIECES    <- max(COUNTY_PIECES)
+piece_ids     <- function(prefix, i) paste0(prefix, "#", seq_len(COUNTY_PIECES[i]))
+all_piece_ids <- function(prefix) paste0(prefix, "#", seq_len(MAX_PIECES))
+county_of     <- function(id) sub("#.*$", "", id)
+
+# Map bounds as [[south, west], [north, east]] for zooming
+KENYA_BOUNDS <- list(c(-4.7, 33.9), c(5.0, 41.9))
+county_bounds <- function(cty) {
+  i <- match(cty, COUNTY_NAMES)
+  lng <- unlist(counties$lng[i]); lat <- unlist(counties$lat[i])
+  list(c(min(lat, na.rm = TRUE), min(lng, na.rm = TRUE)), c(max(lat, na.rm = TRUE), max(lng, na.rm = TRUE)))
+}
+
 # ---- Palette, sampled from the report: cover maroon, heading teal-blue, flag colours ----
 MAROON    <- "#722525"   # report cover
 MAROON_DK <- "#4e1818"
@@ -70,10 +87,26 @@ county_ranked <- county_data |>
   ungroup() |>
   left_join(national, by = "key")
 
+# ---- 95% confidence intervals (report Appendix B, from extract/extract_sampling_errors.R) ----
+# Available for 48 indicators. A county is "above" or "below" Kenya when its whole
+# interval lies above or below the national value.
+ci <- readRDS("data/ci.rds")
+county_ranked <- county_ranked |>
+  left_join(ci |> filter(area %in% COUNTY_NAMES) |> select(key, category = area, lower, upper),
+            by = c("key", "category")) |>
+  mutate(vs_kenya = case_when(is.na(lower) | is.na(value) | is.na(national) ~ NA_character_,
+                              lower > national ~ "Above Kenya",
+                              upper < national ~ "Below Kenya",
+                              TRUE ~ "Not clearly different"))
+fmt_ci <- function(lower, upper, unit) {
+  ifelse(is.na(lower), "", paste0(fmt_value(lower, unit), " to ", fmt_value(upper, unit)))
+}
+
 indicators <- county_data |>
   distinct(key, table_id, chapter, topic, title, page, indicator, unit) |>
   left_join(select(catalog, table_id, universe), by = "table_id") |>
-  arrange(match(table_id, catalog$table_id))
+  arrange(match(table_id, catalog$table_id)) |>
+  mutate(has_ci = key %in% ci$key)
 
 TOPICS <- unique(indicators$topic)
 
@@ -220,6 +253,22 @@ key_indicators <- key_indicators |>
 # Small multiples on the County profile: series with county values in at least two surveys
 PROFILE_TRENDS <- c("FP_CUSM_W_MOD", "RH_DELP_C_DHF", "RH_ANCN_W_N4P", "FE_FRTR_W_TFR",
                     "FE_TNPG_W_CBR", "ML_NETC_C_ITN", "CN_NUTS_C_HA2", "CH_VACC_C_BAS")
+
+# ---- Equity: indicators by wealth, education and residence (DHS Program API) ----------------
+equity <- readRDS("data/equity.rds")
+EQ_IND    <- TREND_IND[TREND_IND$indicator_id %in% equity$indicator_id, ]
+EQ_TOPICS <- unique(EQ_IND$topic)
+eq_choices <- function(tp) { d <- EQ_IND[EQ_IND$topic == tp, ]; setNames(d$indicator_id, d$label) }
+EQ_DIMS <- c("Wealth quintile" = "Wealth", "Education" = "Education", "Urban or rural" = "Residence")
+EQ_DIM_TEXT <- c(Wealth = "household wealth", Education = "education", Residence = "urban or rural residence")
+eq_group_label <- function(dim, group) {
+  if (dim == "Wealth") unname(c(Lowest = "Poorest fifth", Second = "Second fifth", Middle = "Middle fifth",
+                                Fourth = "Fourth fifth", Highest = "Richest fifth")[group]) else group
+}
+# Ordered groups get one hue from light (least advantaged) to dark (most advantaged)
+group_colours <- function(n, dark = FALSE) {
+  grDevices::colorRampPalette(if (dark) c("#7a3a33", "#f6c7bb") else c("#e0a48f", "#561819"))(n)
+}
 
 # Overview sections
 SECTIONS <- c("Fertility and family planning", "Mothers and children", "Living conditions and health cover")

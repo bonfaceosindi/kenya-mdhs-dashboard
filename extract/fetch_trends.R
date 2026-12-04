@@ -142,3 +142,39 @@ if (nrow(cov)) { print(cov); stop("County coverage is not 47 for the rows above.
 saveRDS(trends, "app/data/trends.rds")
 message(sprintf("Wrote app/data/trends.rds: %d values, %d indicators, %d surveys.",
                 nrow(trends), n_distinct(trends$indicator_id), n_distinct(trends$survey_id)))
+
+# ---- Equity: the same indicators by wealth, education and residence --------------------------
+# Mortality rates are left out: below national level they use a different (10-year) period.
+DIMENSIONS <- c("Wealth quintile" = "Wealth", "Education" = "Education", "Residence" = "Residence")
+GROUPS <- list(
+  Wealth    = c("Lowest", "Second", "Middle", "Fourth", "Highest"),
+  Education = c("No education", "Primary", "Secondary", "Higher"),
+  Residence = c("Rural", "Urban")
+)
+message("Fetching values by background characteristics ...")
+bg_raw <- fetch("background")
+equity <- bg_raw |>
+  filter(IsPreferred == 1, CharacteristicCategory %in% names(DIMENSIONS), !grepl("^CM_", IndicatorId)) |>
+  transmute(indicator_id = IndicatorId, survey_id = SurveyId,
+            dimension = unname(DIMENSIONS[CharacteristicCategory]), group = CharacteristicLabel,
+            value = as.numeric(Value), n_unweighted = as.numeric(DenominatorUnweighted)) |>
+  filter(!is.na(value)) |>
+  distinct(indicator_id, survey_id, dimension, group, .keep_all = TRUE) |>
+  mutate(group_order = mapply(function(d, g) match(g, GROUPS[[d]]), dimension, group)) |>
+  left_join(YEARS, by = "survey_id")
+unknown <- equity |> filter(is.na(group_order)) |> distinct(dimension, group)
+if (nrow(unknown)) { print(unknown); stop("Unexpected group labels in the background breakdown.") }
+
+# Cross-check against the report's own table of contraceptive use by background (Table 7.4.2)
+t742 <- kmdhs |>
+  filter(table_id == "7.4.2", indicator == "Any modern method", panel == "Currently married women") |>
+  transmute(group = category, value_report = value)
+chk <- equity |>
+  filter(indicator_id == "FP_CUSM_W_MOD", survey_id == "KE2025DHS") |>
+  inner_join(t742, by = "group", relationship = "many-to-many") |>
+  mutate(match = abs(value - value_report) <= TOL)
+message(sprintf("Equity cross-check with report Table 7.4.2: %d of %d groups match.", sum(chk$match), nrow(chk)))
+if (nrow(chk) == 0 || any(!chk$match)) { print(chk); stop("Equity values disagree with the report.") }
+
+saveRDS(equity, "app/data/equity.rds")
+message(sprintf("Wrote app/data/equity.rds: %d values, %d indicators.", nrow(equity), n_distinct(equity$indicator_id)))

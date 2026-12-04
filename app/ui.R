@@ -235,6 +235,30 @@ page_navbar(
       tags$style(HTML(app_css)),
       # Links to other sites open in a new tab, so the dashboard stays open
       # (inside Shinylive the app runs in a frame, where a plain link would replace it)
+      # Map zoom requests from the server. Remembered per map, because a map can be
+      # (re)drawn after the request arrives; the map's onRender reads window._kdZoom.
+      tags$script(HTML("
+        window._kdZoom = {};
+        // Safety net for charts: in the browser-only (Shinylive) build the first chart to arrive
+        // is sometimes not drawn. If a chart's value has arrived but nothing is drawn, draw it.
+        $(document).on('shiny:value', function (e) {
+          var el = document.getElementById(e.name);
+          if (!el || !el.classList.contains('plotly')) return;
+          setTimeout(function () {
+            if (el.querySelector('.js-plotly-plot')) return;
+            var v = Shiny.shinyapp.$values[e.name];
+            var b = window.HTMLWidgets && HTMLWidgets.widgets.find(function (x) { return x.name === 'plotly'; });
+            if (!v || !v.x || !b) return;
+            b.renderValue(el, v.x, b.initialize(el, el.clientWidth, el.clientHeight));
+          }, 1500);
+        });
+        $(document).on('shiny:connected', function () {
+          Shiny.addCustomMessageHandler('kd-zoom', function (msg) {
+            window._kdZoom[msg.id] = msg.bounds;
+            var el = document.getElementById(msg.id);
+            if (el && el._kdFit) { el._kdBounds = msg.bounds; el._kdFit(true); }
+          });
+        });")),
       tags$script(HTML("
         document.addEventListener('click', function (e) {
           var a = e.target.closest && e.target.closest('a[href]');
@@ -355,6 +379,41 @@ page_navbar(
           div(class = "d-flex flex-wrap gap-2 align-items-center justify-content-between",
               span(class = "source-note", "Kenya first, then counties in KNBS code order."),
               downloadButton("tr_download", "Download CSV", class = "btn-sm btn-outline-primary")))
+      ),
+      author_footer()
+    )
+  ),
+
+  # ---- Equity -------------------------------------------------------------------------------------
+  nav_panel(
+    "Equity", icon = bs_icon("people"),
+    layout_sidebar(
+      sidebar = sidebar(
+        width = 330,
+        selectInput("eq_topic", "Topic", choices = EQ_TOPICS, selected = "Maternal & newborn health"),
+        selectInput("eq_ind", "Indicator", choices = eq_choices("Maternal & newborn health"),
+                    selected = "RH_DELP_C_DHF"),
+        radioButtons("eq_dim", "Compare by", choices = EQ_DIMS, selected = "Wealth"),
+        selectInput("eq_year", "Survey", choices = NULL),
+        uiOutput("eq_info"),
+        p(class = "source-note",
+          "Kenya DHS surveys by household wealth, education (the woman's, or the mother's for births ",
+          "and children) and urban or rural residence, from the DHS Program API. Wealth quintiles split ",
+          "households into five equal groups, from the poorest fifth to the richest.")
+      ),
+      layout_columns(
+        col_widths = c(5, 7),
+        card(card_header(uiOutput("eq_bar_title")), plotlyOutput("eq_bar", height = "380px")),
+        card(card_header(uiOutput("eq_line_title")), plotlyOutput("eq_lines", height = "380px"))
+      ),
+      card(
+        fill = FALSE,
+        card_header("Values by group and survey"),
+        DTOutput("eq_table"),
+        card_footer(
+          div(class = "d-flex flex-wrap gap-2 align-items-center justify-content-between",
+              span(class = "source-note", "The gap is the most advantaged group minus the least advantaged."),
+              downloadButton("eq_download", "Download CSV", class = "btn-sm btn-outline-primary")))
       ),
       author_footer()
     )

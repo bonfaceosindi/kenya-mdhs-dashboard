@@ -1,0 +1,49 @@
+variable,key,unit,scale,compared,matching
+Ownership of at least one ITN,12.1C :: Households with an ITN,percent,100,47,47
+Ownership of at least one ITN for every two persons,12.1C :: Households with one ITN per two persons,percent,100,47,47
+Child slept under an ITN last night,12.6C :: Children slept under an ITN,percent,100,47,47
+Received 3+ doses of SP/Fansidar,12.9C :: IPTp 3+ doses of SP/Fansidar,percent,100,47,47
+At least basic drinking water service,13.2C :: At least basic drinking water service,percent,100,47,47
+At least basic sanitation service,13.4C :: At least basic sanitation service,percent,100,47,47
+Using open defecation,13.4C :: Open defecation,percent,100,47,47
+Using open defecation,13.6C :: Open defecation,percent,100,47,47
+Using a handwashing facility with soap and water,13.8C :: Basic handwashing facility,percent,100,47,47
+Primary reliance on clean fuels and technology,2.4C :: Clean fuels for cooking/heating/lighting,percent,100,47,47
+Births registered with civil authority,2.9C :: Birth registered,percent,100,47,47
+No education,3.2C :: No education,percent,100,47,46
+Literacy,3.3C :: Literate,percent,100,47,47
+Use of the internet in last 12 months,3.5C :: Used internet in past 12 months,percent,100,47,47
+Currently pregnant,5.2C :: Currently pregnant,percent,100,47,47
+Mean number of children ever born to women age 40–49,5.2C :: Mean children ever born (women 40–49),number,1,47,47
+Total fertility rate (3 years),5.2C :: Total fertility rate,births per woman,1,47,47
+Ideal number of children,6.4C :: Mean ideal number of children,number,1,47,47
+Total fertility rate (3 years),6.6C :: Total fertility rate,births per woman,1,47,47
+Total wanted fertility rate (3 years),6.6C :: Total wanted fertility rate,births per woman,1,47,47
+Demand satisfied by modern methods (married women),7.14.1C :: Demand satisfied by modern methods,percent,100,47,47
+Currently using any contraceptive method,7.14.1C :: Met need (currently using),percent,100,47,47
+Unmet need total,7.14.1C :: Unmet need for family planning,percent,100,47,47
+Unmet need for limiting,7.14.1C :: Unmet need for limiting,percent,100,47,47
+Unmet need for spacing,7.14.1C :: Unmet need for spacing,percent,100,47,47
+Demand satisfied by modern methods (all women),7.14.2C :: Demand satisfied by modern methods,percent,100,46,46
+Not exposed to any of the ten media sources,7.16C :: None of these 10 sources,percent,100,47,47
+Currently using any contraceptive method,7.4.2C :: Any method,percent,100,47,47
+Currently using any modern method,7.4.2C :: Any modern method,percent,100,47,47
+Currently using any traditional method,7.4.2C :: Any traditional method,percent,100,47,47
+Currently using implants,7.4.2C :: Implants,percent,100,47,47
+Currently using injectables,7.4.2C :: Injectables,percent,100,47,47
+Currently using male condoms,7.4.2C :: Male condoms,percent,100,47,47
+Currently using pill,7.4.2C :: Pills,percent,100,47,47
+Women with postnatal check during first 2 days,9.11C :: Mother had PNC within 2 days,percent,100,47,47
+Newborns with postnatal check during first 2 days,9.14C :: Newborn had PNC within 2 days,percent,100,47,47
+Women with postnatal check during first 2 days,9.17C :: Mother checked within 2 days,percent,100,47,47
+Newborns with postnatal check during first 2 days,9.17C :: Newborn checked within 2 days,percent,100,47,47
+Any problem accessing health care,9.19C :: At least one problem accessing care,percent,100,47,47
+Received ANC from a skilled provider,9.1C :: ANC from a skilled provider,percent,100,47,47
+Received HPV vaccination (2 doses) women 15–19,9.21.1C :: HPV doses: 2,percent,100,47,47
+4+ ANC visits,9.2C :: 4+ ANC visits,percent,100,47,47
+8+ ANC visits,9.2C :: ANC visits: 8+,percent,100,47,47
+Took any iron-containing supplements,9.4C :: Took iron-containing supplements,percent,100,47,47
+Mothers protected against tetanus for last birth,9.6C :: Protected against neonatal tetanus,percent,100,47,47
+Delivered in a health facility (live births),9.7C :: Delivered in a health facility,percent,100,47,47
+Delivered by C-section (live births),9.8C :: Caesarean section,percent,100,47,47
+Delivered by a skilled provider (live births),9.9C :: Skilled birth attendance,percent,100,47,47
