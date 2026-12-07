@@ -20,6 +20,10 @@ those tables into an interactive tool. You can:
 - follow 31 indicators across every Kenya DHS since 1989, and map how counties changed
   between 2014, 2022 and 2025–26,
 - read a one-page profile of a single county against the national figure,
+- compare two to four counties side by side on any topic,
+- follow the maternal care cascade, see related indicators as small maps, group similar counties,
+  check how certain each county's ranking is, and print a topic heatmap or a one-page county summary,
+- plot any two county indicators against each other, and find study ideas for theses and research,
 - open any extracted table, search it and download it as CSV.
 
 Every number shows the report table and page it came from, so you can check it
